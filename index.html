@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Query Tuning Desk</title>
+<meta name="claude:search" content="A sample database performance dashboard with simulated live metrics for SQL Server, PostgreSQL, MySQL and MongoDB. Pick a database, open a slow query, review the diagnosis and index fix, run a simulated test and copy the finished script. It is a query monitoring and tuning demo called QuadTune, with colored status tiles and severity markers.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0);padding-bottom:env(safe-area-inset-bottom,0);color-scheme:light;--bg:#f3f5fa;--panel:#fff;--ink:#121a2f;--mute:#5a6580;--line:#dfe4ef;--accent:#4f46e5;--on:#fff}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0c1120;--panel:#151c30;--ink:#e8ecf7;--mute:#9aa5c0;--line:#27314c;--accent:#8b85ff;--on:#0c1120}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0c1120;--panel:#151c30;--ink:#e8ecf7;--mute:#9aa5c0;--line:#27314c;--accent:#8b85ff;--on:#0c1120}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif}
+.app{display:grid;grid-template-columns:210px minmax(0,1fr);min-height:100vh}
+nav{background:#111a38;color:#fff;padding:20px 12px;display:flex;flex-direction:column;gap:4px}
+nav strong{font-size:20px;padding:0 10px 18px}nav button{background:none;border:0;color:#c9d2f0;text-align:left}
+nav button[aria-current=page]{background:#4f46e5;color:#fff}
+main{padding:20px;min-width:0}header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;border-bottom:3px solid var(--db);padding-bottom:12px}
+h1{margin:0;font-size:22px}h2{font-size:15px;margin:0 0 8px}h3{font-size:13px;margin:14px 0 4px}.mute{color:var(--mute)}
+button,select,textarea,input{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button.go{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+textarea{width:100%;font:13px ui-monospace,monospace}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-top:14px;min-width:0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}.stats .card{color:var(--mute);border-top:4px solid var(--accent)}
+.stats .card:nth-child(2){border-top-color:#a855f7}.stats .card:nth-child(3){border-top-color:#14b8a6}.stats .card:nth-child(4),.stats .hot{border-top-color:#ef4444!important}
+.stats b{display:block;font-size:28px;color:var(--ink);font-variant-numeric:tabular-nums}
+svg{width:100%;height:90px;display:block}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:0 14px;align-items:start}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 70px;gap:8px;width:100%;text-align:left;margin-bottom:8px;border-left:5px solid #f59e0b}
+.row.crit{border-left-color:#ef4444}.row code{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.row b{color:#fff;background:#92500a;border-radius:20px;text-align:center}.row.crit b{background:#b91c1c}
+.row[aria-pressed=true]{box-shadow:0 0 0 2px var(--accent)}
+pre{background:#0d1530;color:#dfe7ff;padding:12px;border-radius:8px;overflow:auto;font-size:12.5px}
+.ok{color:var(--accent);font-weight:600}[hidden]{display:none!important}
+@media(max-width:700px){.app{display:block}nav{flex-direction:row;flex-wrap:wrap;padding:10px}nav strong{width:100%;padding-bottom:4px}main{padding:12px}}
+</style></head><body><div class="app"><nav aria-label="Sections"><strong>QuadTune</strong>
+<button data-v="overview">Monitor</button><button data-v="analyzer">Analyzer</button><button data-v="connect">Connections</button><button data-v="support">Help and support</button><button data-v="about">About</button><a href="https://github.com/ChanduBathineni" target="_blank" rel="noopener" style="color:#c9d2f0;padding:8px 12px">GitHub profile</a></nav>
+<main><header><div><h1 id="title"></h1><span class="mute">Demo with simulated data. No database is connected.</span></div><label>Database <select id="db"></select></label></header>
+<section id="overview"><div class="card" style="border-left:6px solid var(--accent)"><h2>Find slow queries and work out a fix</h2><p>QuadTune is a demo performance-tuning tool for SQL Server, PostgreSQL, MySQL and MongoDB.</p><button class="go" id="q1">Try a sample slow query</button> <button id="q2">Check my own query</button></div>
+<div class="stats"><div class="card">CPU<b id="cpu"></b></div><div class="card">Active sessions<b id="ses"></b></div><div class="card">Queries per second<b id="qps"></b></div><div class="card">Longest running<b id="max"></b></div></div>
+<div class="card"><h2>CPU, last minute</h2><svg viewBox="0 0 600 70" preserveAspectRatio="none" aria-label="CPU trend"><polyline id="spark" fill="none" stroke="var(--accent)" stroke-width="2"/></svg></div>
+<div class="two"><div class="card"><h2>Long-running queries</h2><p class="mute">Select one to troubleshoot. Red means 30 seconds or more.</p><div id="list"></div></div>
+<div class="card"><h2>Diagnosis</h2><p id="why"></p><pre id="query"></pre><h3>Recommended fix</h3><pre id="fix"></pre>
+<button class="go" id="test">Run simulated test</button><p id="result" class="ok" aria-live="polite"></p>
+<h3>Finished script (unlocks after the test)</h3><button id="copy" disabled>Copy script</button> <span id="copied" class="ok"></span><pre id="script"></pre></div></div></section>
+<section id="analyzer"><div class="card"><h2>Analyze your own query</h2><p class="mute">Rule-based checks that run in your browser. This page does not send or execute your query.</p>
+<textarea id="in" rows="8" aria-label="Your query" placeholder="Paste one query here"></textarea>
+<button class="go" id="an">Analyze script</button> <button id="ex">Load an example</button> <button id="clr">Clear</button> <button id="cps">Copy suggestion</button> <span id="cpm" class="ok"></span> <span class="mute">Ctrl or Cmd + Enter analyzes.</span><ul id="found" aria-live="polite"></ul><pre id="sug" hidden></pre></div></section>
+<section id="connect"><div class="card"><h2 id="how"></h2><p id="perm"></p><pre id="collect"></pre></div></section>
+<section id="support"><div class="card"><h2>Common questions</h2>
+<details><summary>Does it connect to my database?</summary><p>No. This demo uses sample data. Live monitoring needs a backend collector.</p></details>
+<details><summary>Can I run the suggested script in production?</summary><p>Have a DBA review it and test it on a copy first.</p></details>
+<details><summary>Why is there no index suggestion?</summary><p>Joins, subqueries and other complex queries need a review of the execution plan.</p></details></div>
+<div class="card"><h2>Report a problem or request a feature</h2><p id="contact"></p>
+<select id="kind" aria-label="Report type"><option>Bug report</option><option>Feature request</option><option>Question</option></select>
+<p><textarea id="msg" rows="5" aria-label="Message" placeholder="What happened, or what would help? Leave out passwords and private data."></textarea></p>
+<button class="go" id="rep">Copy report</button> <span id="sent" class="ok" aria-live="polite"></span></div></section>
+<section id="about"><div class="card"><h2>About QuadTune</h2><p>Version 0.1, a demo by ChanduBathineni, prepared for release under the MIT license.</p><h3>Works today</h3><p>Sample dashboard, simulated tests and rule-based query checks.</p><h3>Planned</h3><p>Live collectors, execution plan analysis and user sign-in.</p><h3>Analyzer rules</h3><ul><li>SQL: SELECT *, leading wildcards, functions in filters, NOT IN subqueries, NOLOCK, OR, and updates or deletes without WHERE.</li><li>MongoDB: $where, broad regex, $ne and $nin, skip, and empty filters.</li></ul></div></section></main></div><script>
+const D={
+"Microsoft SQL Server":{c:"--",perm:"Grant VIEW SERVER STATE (VIEW SERVER PERFORMANCE STATE on 2022). Use Query Store for history and actual execution plans for diagnosis.",
+collect:`SELECT r.session_id, r.total_elapsed_time/1000 AS seconds,
+       r.wait_type, r.blocking_session_id, t.text
+FROM sys.dm_exec_requests r
+CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t
+WHERE r.session_id <> @@SPID AND r.total_elapsed_time > 5000
+ORDER BY r.total_elapsed_time DESC;`,
+test:"SET STATISTICS IO, TIME ON; -- compare logical reads and elapsed time",
+q:[
+{s:42,sql:`SELECT OrderID, OrderDate, Total FROM dbo.Orders
+WHERE YEAR(OrderDate) = 2026 AND CustomerID = @cid
+ORDER BY OrderDate DESC;`,why:"YEAR() on the column prevents a seek on the date. Use a date range and a covering index.",
+fix:`CREATE INDEX IX_Orders_Customer_Date
+  ON dbo.Orders (CustomerID, OrderDate DESC) INCLUDE (Total);
+
+SELECT OrderID, OrderDate, Total FROM dbo.Orders
+WHERE CustomerID = @cid
+  AND OrderDate >= '20260101' AND OrderDate < '20270101'
+ORDER BY OrderDate DESC;`,undo:"DROP INDEX IX_Orders_Customer_Date ON dbo.Orders;"},
+{s:18,sql:`UPDATE dbo.Inventory SET Qty = Qty - 1 WHERE Sku = @sku;
+-- waiting: LCK_M_U`,why:"Blocked while waiting for an update lock. Find the head blocker first. If Sku has no index, the scan also locks far more rows than needed.",
+fix:`CREATE INDEX IX_Inventory_Sku ON dbo.Inventory (Sku);
+-- Also keep the blocking transaction short.`,undo:"DROP INDEX IX_Inventory_Sku ON dbo.Inventory;"}]},
+"PostgreSQL":{c:"--",perm:"Grant the pg_monitor role and enable pg_stat_statements (needs shared_preload_libraries). CREATE INDEX CONCURRENTLY cannot run inside a transaction.",
+collect:`SELECT pid, now() - query_start AS runtime,
+       wait_event_type, pg_blocking_pids(pid), query
+FROM pg_stat_activity
+WHERE state = 'active' AND now() - query_start > interval '5 seconds'
+ORDER BY runtime DESC;`,
+test:"EXPLAIN (ANALYZE, BUFFERS) <query>;  -- executes the query",
+q:[
+{s:31,sql:`SELECT id, name FROM users WHERE lower(email) = $1;`,why:"A plain index on email cannot serve lower(email), so the table is scanned. Index the expression.",
+fix:`CREATE INDEX CONCURRENTLY idx_users_lower_email
+  ON users (lower(email));`,undo:"DROP INDEX CONCURRENTLY idx_users_lower_email;"},
+{s:17,sql:`SELECT * FROM events WHERE user_id = $1
+ORDER BY created_at DESC LIMIT 50;`,why:"Rows are filtered and then sorted. A composite index returns them already in order.",
+fix:`CREATE INDEX CONCURRENTLY idx_events_user_created
+  ON events (user_id, created_at DESC);`,undo:"DROP INDEX CONCURRENTLY idx_events_user_created;"}]},
+"MySQL":{c:"--",perm:"Grant PROCESS and SELECT on performance_schema. EXPLAIN ANALYZE needs MySQL 8.0.18 or later.",
+collect:`SELECT id, time AS seconds, state, info
+FROM performance_schema.processlist
+WHERE command = 'Query' AND time > 5
+ORDER BY time DESC;`,
+test:"EXPLAIN ANALYZE <query>;  -- executes the query",
+q:[
+{s:27,sql:`SELECT * FROM orders WHERE DATE(created_at) = '2026-12-01';`,why:"DATE() on the column stops the index from being used. Compare against a range.",
+fix:`ALTER TABLE orders ADD INDEX idx_orders_created (created_at),
+  ALGORITHM=INPLACE, LOCK=NONE;
+
+SELECT * FROM orders
+WHERE created_at >= '2026-12-01' AND created_at < '2026-12-02';`,undo:"ALTER TABLE orders DROP INDEX idx_orders_created;"},
+{s:14,sql:`SELECT id, title FROM articles WHERE body LIKE '%index%';`,why:"A leading wildcard forces a full scan. Full-text search fixes this, but matches words rather than substrings, so check the results.",
+fix:`ALTER TABLE articles ADD FULLTEXT INDEX ft_body (body);
+-- may block writes while building
+
+SELECT id, title FROM articles
+WHERE MATCH(body) AGAINST('index' IN BOOLEAN MODE);`,undo:"ALTER TABLE articles DROP INDEX ft_body;"}]},
+"MongoDB":{c:"//",perm:"Use the clusterMonitor role for currentOp. Profiling level 1 records slow operations in system.profile and needs extra privileges.",
+collect:`db.currentOp({ active: true, secs_running: { $gt: 5 } })
+db.setProfilingLevel(1, { slowms: 100 })
+db.system.profile.find().sort({ millis: -1 }).limit(10)`,
+test:`<query>.explain("executionStats")  // compare totalDocsExamined with nReturned`,
+q:[
+{s:23,sql:`db.orders.find({ status: "open" }).sort({ createdAt: -1 })`,why:"A collection scan followed by an in-memory sort. Put the equality field first, then the sort field.",
+fix:`db.orders.createIndex({ status: 1, createdAt: -1 })`,undo:`db.orders.dropIndex({ status: 1, createdAt: -1 })`},
+{s:12,sql:`db.invoices.aggregate([
+  { $match: { customerId: 42 } },
+  { $group: { _id: "$month", total: { $sum: "$amount" } } }
+])`,why:"$match has no supporting index, so every document is read.",
+fix:`db.invoices.createIndex({ customerId: 1 })`,undo:`db.invoices.dropIndex({ customerId: 1 })`}]}};
+const $=id=>document.getElementById(id);let name,cur,tested={},hist=[];
+for(const k in D)$("db").add(new Option(k));
+function script(){const d=D[name],q=d.q[cur],c=d.c;
+return `${c} ${name}: tuning script (DBA review required)
+${c} Problem: ${q.why}
+${c} Step 1: capture a baseline on a non-production copy
+${c}   ${d.test}
+${c} Step 2: apply the fix
+${q.fix}
+
+${c} Step 3: re-run the baseline and confirm the same results
+${c} Step 4: deploy off-peak and monitor write speed
+${c} Rollback:
+${c}   ${q.undo}`}
+function show(i){cur=i;const d=D[name],q=d.q[i],done=tested[name+i];
+[...$("list").children].forEach((b,n)=>b.setAttribute("aria-pressed",n==i));
+$("why").textContent=q.why;$("query").textContent=q.sql;$("fix").textContent=q.fix;
+$("result").textContent=done||"";$("result").className="ok";
+$("copy").disabled=!done;$("copied").textContent="";$("script").textContent=done?script():""}
+function pick(){name=$("db").value;document.body.style.setProperty("--db",{"Microsoft SQL Server":"#e0453a","PostgreSQL":"#3b82f6","MySQL":"#f59e0b","MongoDB":"#22a45d"}[name]);hist=[];$("list").innerHTML="";
+D[name].q.forEach((q,i)=>{const b=document.createElement("button");b.className="row";b.innerHTML="<code></code><b></b>";b.firstChild.textContent=q.sql.replace(/\n/g," ");b.onclick=()=>show(i);$("list").append(b)});
+$("how").textContent="How to connect "+name;$("perm").textContent=D[name].perm;$("collect").textContent=D[name].collect;show(0);tick()}
+function tick(){const r=(a,b)=>Math.round(a+Math.random()*(b-a)),c=r(48,86);
+$("cpu").textContent=c+"%";$("ses").textContent=r(30,60);$("qps").textContent=r(800,1400);
+D[name].q.forEach((q,i)=>{q.s++;const row=$("list").children[i];row.lastChild.textContent=q.s+" s";row.classList.toggle("crit",q.s>=30)});$("cpu").parentNode.classList.toggle("hot",c>=75);
+$("max").textContent=Math.max(...D[name].q.map(q=>q.s))+" s";
+hist.push(c);if(hist.length>30)hist.shift();
+$("spark").setAttribute("points",hist.map((v,i)=>i*600/29+","+(70-v*.7)).join(" "))}
+$("db").onchange=pick;
+$("test").onclick=()=>{const before=D[name].q[cur].s;tested[name+cur]=`Simulated result: ${before} s before, ${(before*.03).toFixed(1)} s after. A real test must measure this on your data.`;show(cur)};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(script());$("copied").textContent="Copied"}catch(e){$("copied").textContent="Select the script below and copy it."}};
+function analyze(){
+const raw=$("in").value.trim(),f=[],out=$("sug"),d=D[name],add=(re,m,t=raw)=>{if(re.test(t))f.push(m)};
+let idx="",table="",cols=[];
+if(!raw){$("found").innerHTML="<li>Paste a query first.</li>";out.hidden=true;return}
+if(name=="MongoDB"){
+add(/\$where/,"$where runs JavaScript per document. Use standard operators.");
+add(/\$regex|:\s*\/[^\^]/,"An unanchored or case-insensitive regex can scan widely. Anchor it with ^ or use a text or search index.");
+add(/\$(ne|nin)\b/,"$ne and $nin are rarely selective.");
+add(/\.skip\(/,"Large skip values get slower. Page by the last seen key.");
+add(/\.find\(\s*(\{\s*\})?\s*\)/,"No filter: the whole collection is read.");
+const m=raw.match(/\.(\w+)\.find\(\s*\{([^{}]*)\}/);
+if(m){table=m[1];cols=[...m[2].matchAll(/["']?([\w.]+)["']?\s*:/g)].map(x=>`"${x[1]}": 1`);
+const so=raw.match(/\.sort\(\s*\{([^{}]*)\}/);
+if(so)so[1].split(",").forEach(x=>{const [k,v]=x.split(":").map(y=>y.trim().replace(/["']/g,""));if(k&&v&&!cols.some(c=>c.startsWith(`"${k}"`)))cols.push(`"${k}": ${v}`)});
+if(cols.length)idx=`db.${table}.createIndex({ ${cols.join(", ")} })`}
+}else{
+const q=raw.replace(/--.*$/gm,"").replace(/\/\*[\s\S]*?\*\//g,""),n=q.replace(/'[^']*'/g,"?").replace(/[\[\]`"]/g,"");
+add(/select\s+(top\s+\S+\s+)?\*/i,"SELECT * reads more than needed. List only the columns you use.",n);
+add(/like\s+n?'%/i,"A leading wildcard prevents an index seek. Consider full-text or trigram search.",q);
+add(/\b(year|month|date|lower|upper|convert|cast|substring|trim|isnull|coalesce)\s*\([^)]*\)[^=<>]*[=<>]/i,"A function in a filter can stop index use. Compare the bare column to a value or range.",n.split(/\bwhere\b/i)[1]||"");
+add(/not\s+in\s*\(\s*select/i,"NOT IN with a subquery misbehaves with NULLs. Use NOT EXISTS.",n);
+add(/\bnolock\b/i,"NOLOCK can return uncommitted, missing or duplicate rows.",n);
+add(/\bor\b/i,"OR can limit index use. Compare the plan with a UNION ALL rewrite that avoids duplicates.",n);
+if(/^\s*(update|delete)\b/i.test(n)&&!/\bwhere\b/i.test(n))f.push("Danger: no WHERE clause, so every row is changed.");
+const t=n.match(/\b(?:from|update)\s+([\w.]+)/i),w=(n.split(/\bwhere\b/i)[1]||"").split(/\b(group\s+by|order\s+by|limit)\b/i)[0];
+if(t&&!/\b(join|or|union)\b|\bfrom\s+[\w.]+(\s+\w+)?\s*,|\(\s*select|;\s*\S/i.test(n)){
+table=t[1];const eq=[],rg=[];
+for(const m of w.matchAll(/(?:\w+\.)?\b([a-z_]\w*)\s*(>=|<=|=|>|<|\bbetween\b|\bin\b)/gi))if(!/^(not|and)$/i.test(m[1]))(/^(=|in)$/i.test(m[2])?eq:rg).push(m[1]);
+cols=[...new Set([...eq,...rg.slice(0,1)])];
+const o=n.match(/order\s+by\s+(?:\w+\.)?(\w+)(\s+desc)?/i);
+if(o&&!rg.length&&!cols.includes(o[1]))cols.push(o[1]+(o[2]?" DESC":""));
+if(cols.length){const i="ix_"+table.split(".").pop()+"_"+cols.map(c=>c.split(" ")[0]).join("_"),c=cols.join(", ");
+idx=name=="MySQL"?`ALTER TABLE ${table} ADD INDEX ${i} (${c});`:`CREATE INDEX ${name=="PostgreSQL"?"CONCURRENTLY ":""}${i}\n  ON ${table} (${c});`}}}
+$("found").innerHTML="";
+(f.length?f:["No common problems matched. That does not prove the query is fast; check its execution plan."]).forEach(x=>{const li=document.createElement("li");li.textContent=x;$("found").append(li)});
+out.hidden=false;
+out.textContent=`${d.c} Candidate index (check existing indexes first)\n${idx||d.c+" None suggested: this query needs a manual plan review."}\n\n${d.c} Test on a non-production copy, before and after\n${d.test}`}
+$("an").onclick=analyze;
+$("db").addEventListener("change",()=>{$("found").innerHTML="";$("sug").hidden=true});
+pick();setInterval(tick,2000);
+
+const CONTACT=""; // set your support email or issue tracker link here
+$("contact").textContent=CONTACT?"Copy your report, then send it to "+CONTACT:"A contact address has not been set up yet. You can copy your report to share with whoever sent you this page.";
+const EX={"MongoDB":'db.orders.find({ status: "open" }).sort({ createdAt: -1 })'};
+$("ex").onclick=()=>{$("in").value=EX[name]||"SELECT * FROM orders WHERE customer_id = 42 ORDER BY created_at DESC;";analyze()};
+$("rep").onclick=async()=>{const t=`QuadTune ${$("kind").value} (${name})\n${$("msg").value}`;if(!$("msg").value.trim()){$("sent").textContent="Write a message first.";return}
+try{await navigator.clipboard.writeText(t);$("sent").textContent="Copied. It has not been sent."}catch(e){$("msg").value=t;$("msg").select();$("sent").textContent="Press Ctrl+C or Cmd+C to copy."}};
+const V=["overview","analyzer","connect","support","about"],T=["Performance monitor","Query analyzer","Connections","Help and support","About"];
+function view(){let v=location.hash.slice(1);if(!V.includes(v))v=V[0];V.forEach(x=>$(x).hidden=x!=v);$("title").textContent=T[V.indexOf(v)];
+document.querySelectorAll("nav button").forEach(b=>b.dataset.v==v?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current"))}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{location.hash=b.dataset.v;view()});
+addEventListener("hashchange",view);view();
+$("q1").onclick=()=>{show(0);$("test").click();$("result").scrollIntoView({block:"center"})};
+$("q2").onclick=()=>{location.hash="analyzer";view();$("in").focus()};
+$("clr").onclick=()=>{$("in").value="";$("found").innerHTML="";$("sug").hidden=true;$("cpm").textContent="";$("in").focus()};
+$("in").onkeydown=e=>{if((e.ctrlKey||e.metaKey)&&e.key=="Enter")analyze()};
+$("an").addEventListener("click",()=>$("cpm").textContent="");
+$("cps").onclick=async()=>{if($("sug").hidden){$("cpm").textContent="Analyze a query first.";return}try{await navigator.clipboard.writeText($("sug").textContent);$("cpm").textContent="Copied"}catch(e){$("cpm").textContent="Select the text below and copy it."}};
+</script></body></html>
